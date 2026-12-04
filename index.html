@@ -3971,7 +3971,7 @@ function normalizeSitePreferences(v){const x=v&&typeof v==='object'?v:{};const f
 function normalizeWatchData(v){
   const x=v&&typeof v==='object'?v:{};
   const cont=Array.isArray(x.continueWatching)?x.continueWatching.filter(i=>i&&i.season!==undefined&&i.epIndex!==undefined).slice(-20):[];
-  const hist=Array.isArray(x.history)?x.history.filter(i=>i&&i.season!==undefined&&i.epIndex!==undefined).slice(0,60):[];
+  const hist=Array.isArray(x.history)?x.history.filter(i=>i&&i.season!==undefined&&i.epIndex!==undefined).slice(0,500):[];
   const fav=Array.isArray(x.favorites)?Array.from(new Set(x.favorites.map(String).filter(k=>/^([^_]+)_\d+$/.test(k)))).slice(0,100):[];
   const socials=x.socials&&typeof x.socials==='object'?{instagram:String(x.socials.instagram||'').trim(),tiktok:String(x.socials.tiktok||'').trim()}:{instagram:'',tiktok:''};
   const reviews=Array.isArray(x.reviews)?x.reviews.filter(r=>r&&/^([^_]+)_\d+$/.test(String(r.episodeKey||''))).slice(-100).map(r=>({id:String(r.id||''),episodeKey:String(r.episodeKey),rating:Math.max(1,Math.min(5,Math.round(Number(r.rating)||1))),text:String(r.text||'').slice(0,600),createdAt:Number(r.createdAt)||Date.now()})):[];
@@ -5931,7 +5931,7 @@ async function applyProfileMusicSelection(track){
       updateProfileMusicPlayerUI();
     }
     function closeProfileMusicPlayer(){const p=document.getElementById('profileMusicPlayer'),a=document.getElementById('profileMusicAudio');if(a){a.pause();a.removeAttribute('src');try{a.load();}catch{};updateProfileMusicPlayerUI();}if(p){p.classList.remove('open');p.setAttribute('aria-hidden','true');}}
-    function statusLabel(a, stale=false){const live=window.__noirGetLivePresence?window.__noirGetLivePresence(a?.username):null;if(live){if(live.roomCode&&live.watchingTitle)return {type:'watching',label:`A ver ${live.watchingTitle} · Sala ${live.roomCode}`};if(live.watchingTitle)return {type:'watching',label:`A ver ${live.watchingTitle}`};return {type:'online',label:'Online'};}if(stale||!a)return {type:'offline',label:'Offline'};if(a.status==='watching')return {type:'offline',label:'Offline'};if(a.status==='online')return {type:'offline',label:'Offline'};return {type:'offline',label:'Offline'};}
+    function statusLabel(a, stale=false){const live=window.__noirGetLivePresence?window.__noirGetLivePresence(a?.username):null;const fresh=!!live&&Date.now()-Number(live.seenAt||0)<35000;if(fresh){const state=String(live.status||'online');if(state==='offline')return {type:'offline',label:'Offline'};if(state==='away')return {type:'away',label:'Ausente'};if(live.watchingTitle||state==='watching'){const title=String(live.watchingTitle||'um episódio');return {type:'watching',label:`A ver ${title}${live.roomCode?' · Sala '+live.roomCode:''}`};}return {type:'online',label:'Online'};}return {type:'offline',label:'Offline'};}
     function setProfileStatusLine(st, watchingTitle=''){const el=document.getElementById('profileStatusLine');const base=currentProfile()||{};const a={...base,status:st,watchingTitle};const x=statusLabel(a,false);el.innerHTML=`<span class="status-dot ${x.type}"></span> ${esc(x.label)}`;}
     function startPresence(){if(window.__noirStartPresence)window.__noirStartPresence();}
 
@@ -7170,14 +7170,16 @@ async function applyProfileMusicSelection(track){
     function changeLiquidSpeed(v){const p=document.getElementById('mainVideoPlayer');if(!p)return;p.playbackRate=parseFloat(v);liquidStatus(`Velocidade ${v}×`)}
     function refreshLiquidQualityOptions(){
       const select=document.getElementById('liquidQualitySelect'),hint=document.getElementById('liquidQualityHint');if(!select)return;
-      const selected=String(select.value||'auto');
-      const levels=activeHls&&Array.isArray(activeHls.levels)?activeHls.levels:[];
-      const heights=[1080,720,480];
-      const available=heights.map(h=>({height:h,index:levels.reduce((best,level,i)=>Number(level.height)===h&&(best<0||Number(level.bitrate||0)>=Number(levels[best].bitrate||0))?i:best,-1)}));
-      for(const item of available){const option=select.querySelector('option[value="'+item.height+'"]');if(option){option.disabled=item.index<0;option.textContent=item.index<0?item.height+'p — indisponível':item.height+'p';}}
-      const auto=select.querySelector('option[value="auto"]');if(auto)auto.textContent=levels.length?'Automática':'Automática (nativa)';
-      if(levels.length){const current=activeHls.currentLevel>=0?levels[activeHls.currentLevel]:null;const label=current&&current.height?current.height+'p':'automática';if(available.some(x=>String(x.height)===selected&&x.index>=0))select.value=selected;else if(selected!=='auto')select.value='auto';if(hint)hint.textContent=levels.length+' níveis disponíveis · Reprodução atual: '+label+'. A resolução máxima depende da fonte.';}
-      else{select.value='auto';if(hint)hint.textContent='Este vídeo não disponibiliza várias resoluções HLS. Para escolher 1080p, 720p ou 480p, a fonte tem de fornecer essas versões.';}
+      const previous=String(select.value||'auto'),levels=activeHls&&Array.isArray(activeHls.levels)?activeHls.levels:[];
+      const byHeight=new Map();
+      levels.forEach((level,index)=>{const height=Math.round(Number(level.height)||0);if(height<144||height>4320)return;const old=byHeight.get(height);if(!old||Number(level.bitrate||0)>Number(old.level.bitrate||0))byHeight.set(height,{level,index});});
+      const heights=[...byHeight.keys()].sort((a,b)=>b-a);select.replaceChildren();
+      const auto=document.createElement('option');auto.value='auto';auto.textContent=levels.length?'Automática':'Automática (nativa)';select.appendChild(auto);
+      heights.forEach(height=>{const option=document.createElement('option');option.value=String(height);const bitrate=Number(byHeight.get(height)?.level?.bitrate||0);option.textContent=height+'p'+(bitrate?' · '+(bitrate/1000000).toFixed(1)+' Mbps':'');select.appendChild(option);});
+      select.value=previous!=='auto'&&byHeight.has(Number(previous))?previous:'auto';
+      const current=activeHls&&activeHls.currentLevel>=0?activeHls.levels[activeHls.currentLevel]:null;
+      if(hint)hint.textContent=levels.length?heights.map(h=>h+'p').join(' · ')+' disponíveis · Reprodução atual: '+(current?.height?current.height+'p':'automática')+'.':'A fonte não disponibiliza níveis HLS selecionáveis; está a ser usada a qualidade nativa.';
+      const proxy=select.nextElementSibling;if(proxy?.classList?.contains('liquid-select-proxy'))proxy.textContent=select.options[select.selectedIndex]?.textContent||'Automática';
     }
     function changeHlsQuality(value){
       if(!activeHls||!Array.isArray(activeHls.levels)||!activeHls.levels.length){refreshLiquidQualityOptions();liquidStatus('Este vídeo não permite alterar a qualidade.');return;}
@@ -7255,7 +7257,8 @@ async function applyProfileMusicSelection(track){
       if(!modal||!title||!list)return;
 
       const isSeason=select.id==='seasonSelect';
-      title.textContent=isSeason?'Escolher opção':'Escolher áudio';
+      const isQuality=select.id==='liquidQualitySelect';
+      title.textContent=isQuality?'Qualidade':(isSeason?'Escolher opção':'Escolher áudio');
       list.innerHTML='';
 
       Array.from(select.options).filter(opt=>!opt.hidden&&!opt.disabled).forEach((opt)=>{
@@ -7511,7 +7514,7 @@ function commentLikedByMe(id){return !!currentUser&&episodeCommentLikes.some(x=>
       if(!currentUser){alert('Inicia sessão para guardar favoritos.');return false;} const a=currentProfile(); const d=normalizeWatchData(a.watchData||{}); const k=String(key); if(d.favorites.includes(k))d.favorites=d.favorites.filter(x=>x!==k); else d.favorites=[k,...d.favorites].slice(0,100); a.watchData=d; persistWatchDataLocal(); queueWatchDataCloudSync(true); renderEpisodeDetailFromRoute(); renderProfileWatchSections(); return d.favorites.includes(k);
     }
     function pushHistoryEntry(season,idx,title,position,duration){
-      if(!currentUser)return; const a=currentProfile(); if(!a)return; const d=normalizeWatchData(a.watchData||{}); const key=`${season}_${idx}`; const row={season:String(season),epIndex:Number(idx),title:String(title||episodeTitle(season,idx)),positionSeconds:Number(position)||0,durationSeconds:Number(duration)||0,progressPercent:duration>0?Math.round(position/duration*100):0,watchedAt:Date.now()}; d.history=[row,...d.history.filter(x=>`${x.season}_${x.epIndex}`!==key)].slice(0,60); a.watchData=d;
+      if(!currentUser)return; const a=currentProfile(); if(!a)return; const d=normalizeWatchData(a.watchData||{}); const key=`${season}_${idx}`; const row={season:String(season),epIndex:Number(idx),title:String(title||episodeTitle(season,idx)),positionSeconds:Number(position)||0,durationSeconds:Number(duration)||0,progressPercent:duration>0?Math.round(position/duration*100):0,watchedAt:Date.now()}; d.history=[row,...d.history.filter(x=>`${x.season}_${x.epIndex}`!==key)].slice(0,500); a.watchData=d;
     }
     function updateContinueWatchState(season,idx,title,position,duration){
       if(!currentUser)return; const d=getCurrentWatchData(); const key=`${season}_${idx}`; const percent=duration>0?Math.min(100,Math.max(0,Math.round(position/duration*100))):0; const obj={season:String(season),epIndex:Number(idx),title:String(title||episodeTitle(season,idx)),positionSeconds:Number(position)||0,progress:`${fmtTime(position)} / ${fmtTime(duration)}`,progressPercent:percent,updatedAt:Date.now()}; d.continueWatching=d.continueWatching.filter(x=>`${x.season}_${x.epIndex}`!==key); if(percent<92&&position>1)d.continueWatching.push(obj); d.continueWatching=d.continueWatching.slice(-20); const a=currentProfile(); if(a){a.watchData=d;continueWatching=d.continueWatching;pushHistoryEntry(season,idx,title,position,duration);a.watchData=normalizeWatchData({...a.watchData,history:normalizeWatchData(a.watchData).history});} persistWatchDataLocal();
@@ -9803,7 +9806,7 @@ function switchAdminTab(id){document.querySelectorAll('.admin-tab').forEach(x=>x
 
     function __noirPresenceEntries(){const latest=new Map();for(const [key,arr] of Object.entries(__noirPresenceState||{})){for(const p of (Array.isArray(arr)?arr:[])){if(!p?.username)continue;const name=String(p.username).toLowerCase();const prev=latest.get(name);if(!prev||Number(p.seenAt||0)>=Number(prev.seenAt||0))latest.set(name,{...p,__presenceKey:key})}}return [...latest.values()]}
     window.__noirGetLivePresence=(username)=>__noirPresenceEntries().find(x=>String(x.username).toLowerCase()===String(username||'').toLowerCase())||null;
-    function __noirPresencePayload(){const a=currentProfile();return {username:currentUser?.username||'',status:a?.status||'online',watchingTitle:a?.watchingTitle||'',episodeKey:currentPlayingEp?`${currentPlayingEp.season}_${currentPlayingEp.idx}`:'',roomCode:activeWatchPartyRoom?.code||'',page:getAppRoute().type||'home',seenAt:Date.now()}}
+    function __noirPresencePayload(){const a=currentProfile();const hidden=document.visibilityState==='hidden';const savedStatus=String(a?.status||'online');const status=savedStatus==='offline'?'offline':(hidden?'away':savedStatus);return {username:currentUser?.username||'',status,watchingTitle:hidden?'':(a?.watchingTitle||''),episodeKey:currentPlayingEp?`${currentPlayingEp.season}_${currentPlayingEp.idx}`:'',roomCode:activeWatchPartyRoom?.code||'',page:getAppRoute().type||'home',seenAt:Date.now()}}
     window.__noirUpdatePresence=async(force=false)=>{if(!currentUser||!__noirPresenceChannel||!__noirPresenceReady)return;const now=Date.now();if(!force&&window.__noirPresenceLastTrack&&now-window.__noirPresenceLastTrack<5000)return;window.__noirPresenceLastTrack=now;try{await __noirPresenceChannel.track(__noirPresencePayload())}catch(e){console.warn('presence track:',e)}};
     window.__noirStartPresence=async()=>{
       if(!supabaseClient||!currentUser)return;
@@ -9817,7 +9820,7 @@ function switchAdminTab(id){document.querySelectorAll('.admin-tab').forEach(x=>x
         .on('presence',{event:'leave'},()=>{__noirPresenceState=__noirPresenceChannel.presenceState()||{};renderCommunity();renderAdminLiveUsers();renderRoomDirectory();})
         .subscribe(async status=>{if(status==='SUBSCRIBED'){__noirPresenceReady=true;await window.__noirUpdatePresence();renderCommunity();renderAdminLiveUsers();renderRoomDirectory();}});
       clearInterval(window.__noirPresenceHeartbeat);
-      window.__noirPresenceHeartbeat=setInterval(()=>{if(currentUser)window.__noirUpdatePresence()},20000);
+      window.__noirPresenceHeartbeat=setInterval(()=>{if(currentUser)window.__noirUpdatePresence()},10000);
     };
     function renderCommunity(){const c=document.getElementById('communityGrid');if(!c)return;const q=(document.getElementById('communitySearch')?.value||'').toLowerCase();const list=[...accounts].filter(a=>!q||String(a.username||'').toLowerCase().includes(q)).sort((a,b)=>{const ap=a.communityPinned===true?1:0,bp=b.communityPinned===true?1:0;if(ap!==bp)return bp-ap;return String(a.displayName||a.username).localeCompare(String(b.displayName||b.username));});c.innerHTML=list.length?list.map(a=>{const isStale=!a.lastSeen||Date.now()-a.lastSeen>90000;const st=statusLabel(a,isStale);const banner=a.animatedBanner||a.banner||'';return `<div class="user-card" onclick="openProfile('${esc(a.username)}')" style="${banner?`background-image:linear-gradient(rgba(10,16,12,.76),rgba(10,16,12,.96)),url('${esc(banner)}');background-size:cover;background-position:center`:''}">${premiumAvatarMarkup(a,'sm')}<div class="user-name">${styledProfileNameMarkup(a,true)} ${a.isAdmin?' <span class="badge-admin"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> ADMIN</span>':''}${hasPremium(a)?' <span class="premium-chip"><i class="fa-solid fa-crown"></i> PREMIUM</span>':''}</div><div class="status-line"><span class="status-dot ${st.type}"></span>${esc(st.label)}</div><div class="small-note" style="text-align:center;margin-top:8px">${esc(cleanPremiumBio(a.quote)||'Sem frase de perfil.')}</div>${profileMusicMarkup(a,{compact:true})}${spotifyPresenceMarkup(a,{compact:true})}${favoriteShowMarkup(a.favoriteShow,{compact:true})}</div>`}).join(''):'<p style="color:var(--text-muted)">Ainda não existem outros perfis.</p>';}
     
@@ -11808,8 +11811,9 @@ window.openBcgQualityMenu=function(ev){
   const panel=byId('liquidSettings'),select=byId('liquidQualitySelect');
   if(!panel||!select)return;
   if(!panel.classList.contains('open'))panel.classList.add('open');
-  try{select.focus();select.scrollIntoView({block:'nearest',behavior:'smooth'})}catch(e){}
   if(typeof refreshLiquidQualityOptions==='function')refreshLiquidQualityOptions();
+  if(typeof openLiquidOptionModal==='function')openLiquidOptionModal(select);
+  else{try{select.focus();select.scrollIntoView({block:'nearest',behavior:'smooth'})}catch(e){}}
 };
 window.downloadBcgEpisode=async function(){
   const p=byId('mainVideoPlayer');if(!p)return;
@@ -11817,20 +11821,16 @@ window.downloadBcgEpisode=async function(){
   let url=String(p.currentSrc||p.src||d.videoUrl||'').trim();
   const name=String(currentPlayingEp?.title||d.title||'Episodio BCG Hub').replace(/[^a-z0-9áéíóúàâêôãõç _-]/gi,'').trim().replace(/\s+/g,'-')||'Episodio';
   try{
-    let blob=null;
-    if(d.blobKey&&typeof getMedia==='function'){blob=await getMedia(d.blobKey);}
+    let blob=null;if(d.blobKey&&typeof getMedia==='function')blob=await getMedia(d.blobKey);
     if(!blob&&url){
-      if(/\.m3u8(?:[?#]|$)/i.test(url)){const mux=url.match(/^https?:\/\/stream\.mux\.com\/([a-zA-Z0-9_-]+)\.m3u8(\?.*)?$/i);if(mux){url='https://stream.mux.com/'+mux[1]+'/high.mp4'+(mux[2]||'');}else{if(typeof liquidStatus==='function')liquidStatus('Este episódio está em streaming HLS. É necessário disponibilizar um MP4 para download.',3500);return;}}
-      const response=await fetch(url,{mode:'cors'});
-      if(!response.ok)throw new Error('O servidor não permitiu descarregar este ficheiro.');
-      blob=await response.blob();
+      if(/\.m3u8(?:[?#]|$)/i.test(url)){const mux=url.match(/^https?:\/\/stream\.mux\.com\/([a-zA-Z0-9_-]+)\.m3u8(\?.*)?$/i);if(mux)url='https://stream.mux.com/'+mux[1]+'/high.mp4'+(mux[2]||'');else{if(typeof liquidStatus==='function')liquidStatus('Esta fonte usa HLS e não disponibiliza um MP4 direto para download.',4000);return;}}
+      try{const response=await fetch(url);if(!response.ok)throw new Error('O servidor respondeu com o erro HTTP '+response.status+'.');blob=await response.blob();}
+      catch(fetchError){const message=String(fetchError?.message||fetchError||'');if(fetchError instanceof TypeError||/failed to fetch|load failed|networkerror/i.test(message)){const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener noreferrer';a.download=name+'.mp4';a.style.display='none';document.body.appendChild(a);a.click();a.remove();if(typeof liquidStatus==='function')liquidStatus('O servidor bloqueia o download direto por CORS. Abri a fonte numa nova página para poderes guardar o ficheiro.',5000);return;}throw fetchError;}
     }
     if(!blob)throw new Error('Não foi encontrado um ficheiro MP4 disponível para download.');
-    const objectUrl=URL.createObjectURL(blob),a=document.createElement('a');
-    a.href=objectUrl;a.download=name+'.mp4';document.body.appendChild(a);a.click();a.remove();
-    setTimeout(()=>URL.revokeObjectURL(objectUrl),60000);
+    const objectUrl=URL.createObjectURL(blob),a=document.createElement('a');a.href=objectUrl;a.download=name+'.mp4';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(objectUrl),60000);
     if(typeof liquidStatus==='function')liquidStatus('Download iniciado.');
-  }catch(e){if(typeof liquidStatus==='function')liquidStatus(e?.message||'Não foi possível descarregar o episódio.',3500);}
+  }catch(e){if(typeof liquidStatus==='function')liquidStatus(e?.message||'Não foi possível descarregar o episódio.',4000);}
 };
 window.saveBcgDownloadSetting=async function(){
   if(typeof isAdminUser==='function'&&!isAdminUser())return alert('Sem acesso de administrador.');
@@ -11879,5 +11879,94 @@ function boot(){
   mo.observe(document.body,{childList:true,subtree:true});
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
+})();
+</script>
+
+<style id="noir-wrapped-liquid-glass">
+.glass-btn,.btn-icon,.btn-green,.liquid-select-proxy,.dm-chat-action,.dm-sidebar-action,.dm-profile-btn,.dm-mini-btn,.dm-send,.liquid-option-item{backdrop-filter:blur(22px) saturate(155%);-webkit-backdrop-filter:blur(22px) saturate(155%);border:1px solid rgba(255,255,255,.2)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 7px 22px rgba(0,0,0,.2);transition:transform .22s ease,background .22s ease,border-color .22s ease,box-shadow .22s ease}
+.glass-btn,.btn-icon,.liquid-select-proxy,.dm-chat-action,.dm-sidebar-action,.dm-profile-btn,.dm-mini-btn,.dm-send,.liquid-option-item{background:linear-gradient(145deg,rgba(255,255,255,.16),rgba(255,255,255,.045))!important}
+.glass-btn:hover,.btn-icon:hover,.btn-green:hover,.liquid-select-proxy:hover,.dm-chat-action:hover,.dm-sidebar-action:hover,.dm-profile-btn:hover,.dm-mini-btn:hover,.dm-send:hover,.liquid-option-item:hover{transform:translateY(-2px);border-color:rgba(255,255,255,.48)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 12px 30px rgba(0,0,0,.28)}
+.btn-green{background:linear-gradient(135deg,rgba(255,255,255,.95),rgba(220,230,255,.78))!important;color:#101014!important}
+#noirWrappedButton{display:inline-flex;align-items:center;gap:8px;padding:10px 14px;border-radius:999px;color:#fff;background:linear-gradient(135deg,rgba(255,255,255,.2),rgba(255,255,255,.06));border:1px solid rgba(255,255,255,.24);backdrop-filter:blur(24px) saturate(170%);-webkit-backdrop-filter:blur(24px) saturate(170%);box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 8px 26px rgba(0,0,0,.25);font-weight:850;font-size:.78rem;cursor:pointer}
+#noirWrappedOverlay{position:fixed;inset:0;z-index:1000000;display:none;align-items:center;justify-content:center;padding:18px;background:rgba(3,5,9,.84);backdrop-filter:blur(26px);-webkit-backdrop-filter:blur(26px);overflow:auto}
+#noirWrappedOverlay.open{display:flex;animation:nwFade .35s ease both}
+.nw-shell{position:relative;width:min(760px,100%);min-height:min(680px,calc(100dvh - 36px));max-height:calc(100dvh - 36px);overflow:hidden;border:1px solid rgba(255,255,255,.2);border-radius:30px;background:radial-gradient(ellipse at 12% 10%,rgba(107,83,255,.32),transparent 40%),radial-gradient(ellipse at 88% 85%,rgba(0,211,190,.2),transparent 38%),linear-gradient(145deg,#151525,#080b12 72%);box-shadow:0 35px 100px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.18);display:flex;flex-direction:column}
+.nw-shell:before,.nw-shell:after{content:"";position:absolute;width:270px;height:270px;border-radius:50%;filter:blur(70px);opacity:.28;pointer-events:none;animation:nwDrift 9s ease-in-out infinite alternate}.nw-shell:before{background:#795cff;top:-150px;left:-100px}.nw-shell:after{background:#00c9b7;bottom:-170px;right:-100px;animation-delay:-4s}
+.nw-top{position:relative;z-index:2;display:flex;align-items:center;gap:12px;padding:18px 20px 10px}.nw-progress{display:flex;gap:5px;flex:1}.nw-progress span{height:3px;flex:1;border-radius:9px;background:rgba(255,255,255,.2)}.nw-progress span.active{background:linear-gradient(90deg,#fff,#a6f5ee);box-shadow:0 0 12px rgba(255,255,255,.4)}
+.nw-close{width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.09);color:#fff;font-size:1.2rem;cursor:pointer}
+.nw-content{position:relative;z-index:1;flex:1;overflow:auto;padding:18px clamp(18px,5vw,46px) 20px;display:flex;align-items:center;justify-content:center}
+.nw-story{width:100%;text-align:center;animation:nwStory .65s cubic-bezier(.2,.8,.2,1) both}.nw-eyebrow{font-size:.72rem;letter-spacing:.22em;text-transform:uppercase;color:rgba(255,255,255,.64);font-weight:900;margin-bottom:16px}
+.nw-title{font-size:clamp(2.4rem,8vw,5.6rem);line-height:.98;font-weight:950;letter-spacing:-.065em;background:linear-gradient(115deg,#fff 15%,#b5c5ff 48%,#8df3df 90%);background-clip:text;-webkit-background-clip:text;color:transparent}
+.nw-subtitle{color:rgba(255,255,255,.72);font-size:clamp(.95rem,2.4vw,1.15rem);line-height:1.55;max-width:520px;margin:18px auto 0}
+.nw-orbit{width:180px;height:180px;margin:26px auto;border-radius:50%;display:grid;place-items:center;position:relative;background:conic-gradient(#8c78ff,#8ef3e1,#fff,#8c78ff);box-shadow:0 0 65px rgba(133,117,255,.3);animation:nwSpin 18s linear infinite}.nw-orbit:before{content:"";position:absolute;inset:7px;border-radius:50%;background:#111522}.nw-orbit i{position:relative;font-size:3.4rem;color:#fff;animation:nwPulse 2.2s ease-in-out infinite}
+.nw-stat-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:30px 0}.nw-stat{padding:20px 12px;border-radius:22px;border:1px solid rgba(255,255,255,.18);background:linear-gradient(145deg,rgba(255,255,255,.16),rgba(255,255,255,.045));box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 15px 35px rgba(0,0,0,.2);backdrop-filter:blur(20px)}.nw-stat strong{display:block;font-size:clamp(1.8rem,5vw,3rem);font-weight:950;color:#fff}.nw-stat span{display:block;margin-top:5px;color:rgba(255,255,255,.62);font-size:.72rem}
+.nw-feature,.nw-empty{margin:28px auto 0;max-width:560px;padding:24px;border:1px solid rgba(255,255,255,.18);border-radius:24px;background:linear-gradient(145deg,rgba(255,255,255,.15),rgba(255,255,255,.035));backdrop-filter:blur(18px)}.nw-feature strong{display:block;font-size:clamp(1.5rem,5vw,2.8rem);margin:8px 0;color:#fff;overflow-wrap:anywhere}.nw-empty{max-width:440px;color:rgba(255,255,255,.75);line-height:1.6}
+.nw-episode-list{width:100%;max-width:580px;margin:20px auto 0;display:flex;flex-direction:column;gap:9px;text-align:left}.nw-episode{display:flex;align-items:center;gap:12px;padding:9px 12px;border-radius:16px;background:rgba(255,255,255,.075);border:1px solid rgba(255,255,255,.12);animation:nwRow .5s both}.nw-episode img{width:76px;height:48px;object-fit:cover;border-radius:9px;background:#222}.nw-episode-main{min-width:0;flex:1}.nw-episode-main strong{display:block;font-size:.82rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.nw-episode-main small{display:block;margin-top:4px;color:rgba(255,255,255,.58);font-size:.68rem}.nw-episode-tag{font-size:.65rem;font-weight:900;padding:6px 9px;border-radius:999px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.17)}
+.nw-bottom{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px 20px}.nw-nav{display:flex;gap:9px}.nw-nav button,.nw-share{padding:11px 17px;border-radius:999px;border:1px solid rgba(255,255,255,.22);background:linear-gradient(145deg,rgba(255,255,255,.18),rgba(255,255,255,.055));color:#fff;font-weight:850;cursor:pointer;backdrop-filter:blur(18px);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 8px 20px rgba(0,0,0,.2);transition:transform .2s ease}.nw-nav button:hover,.nw-share:hover{transform:translateY(-2px)}.nw-nav button:disabled{opacity:.28;cursor:default;transform:none}.nw-share{font-size:.75rem}
+.nw-particle{position:absolute;z-index:0;width:5px;height:5px;border-radius:50%;background:#fff;opacity:0;box-shadow:0 0 14px #b7d6ff;animation:nwParticle 5s ease-in-out infinite}
+@keyframes nwFade{from{opacity:0}to{opacity:1}}@keyframes nwStory{from{opacity:0;transform:translateY(25px) scale(.97);filter:blur(8px)}to{opacity:1;transform:none;filter:blur(0)}}@keyframes nwRow{from{opacity:0;transform:translateX(-18px)}to{opacity:1;transform:none}}@keyframes nwDrift{to{transform:translate(70px,45px) scale(1.2)}}@keyframes nwSpin{to{transform:rotate(360deg)}}@keyframes nwPulse{50%{transform:scale(1.13);filter:drop-shadow(0 0 18px #fff)}}@keyframes nwParticle{0%{opacity:0;transform:translateY(30px) scale(.4)}25%{opacity:.7}100%{opacity:0;transform:translateY(-260px) scale(1.5)}}
+.status-dot.away{background:#f4c95d;box-shadow:0 0 9px rgba(244,201,93,.7)}
+@media(max-width:560px){#noirWrappedOverlay{padding:0}.nw-shell{min-height:100dvh;max-height:100dvh;border-radius:0;border:0}.nw-top{padding:calc(12px + env(safe-area-inset-top)) 14px 8px}.nw-content{padding:12px 17px 18px}.nw-stat-grid{gap:7px}.nw-stat{padding:15px 7px;border-radius:17px}.nw-bottom{padding:10px 14px calc(14px + env(safe-area-inset-bottom))}.nw-nav button,.nw-share{padding:10px 13px}.nw-episode img{width:62px;height:42px}}
+@media(prefers-reduced-motion:reduce){.nw-shell:before,.nw-shell:after,.nw-orbit,.nw-orbit i,.nw-particle,.nw-story{animation:none!important}}
+</style>
+<script id="noir-wrapped-presence-fixes">
+(function(){
+'use strict';
+const escHtml=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let wrappedSlides=[],wrappedIndex=0,wrappedSummary='';
+function ensureWrapped(){
+ if(document.getElementById('noirWrappedOverlay'))return;
+ const overlay=document.createElement('div');overlay.id='noirWrappedOverlay';overlay.setAttribute('aria-hidden','true');
+ overlay.innerHTML='<section class="nw-shell" role="dialog" aria-modal="true" aria-label="Noir Wrapped"><div class="nw-top"><div class="nw-progress" id="nwProgress"></div><button class="nw-close" id="nwClose" aria-label="Fechar">×</button></div><main class="nw-content" id="nwContent"></main><footer class="nw-bottom"><button class="nw-share" id="nwShare"><i class="fa-solid fa-share-nodes"></i> Copiar resumo</button><div class="nw-nav"><button id="nwPrev">Anterior</button><button id="nwNext">Seguinte <i class="fa-solid fa-arrow-right"></i></button></div></footer></section>';
+ document.body.appendChild(overlay);
+ for(let i=0;i<18;i++){const p=document.createElement('i');p.className='nw-particle';p.style.left=(4+Math.random()*92)+'%';p.style.top=(18+Math.random()*75)+'%';p.style.animationDelay=(-Math.random()*5)+'s';overlay.querySelector('.nw-shell').appendChild(p);}
+ overlay.addEventListener('click',e=>{if(e.target===overlay)closeNoirWrapped();});
+ overlay.querySelector('#nwClose').addEventListener('click',closeNoirWrapped);
+ overlay.querySelector('#nwPrev').addEventListener('click',()=>showNoirWrappedSlide(wrappedIndex-1));
+ overlay.querySelector('#nwShare').addEventListener('click',shareNoirWrapped);
+}
+function getWrappedData(){
+ if(!currentUser||typeof currentProfile!=='function')return null;
+ const raw=typeof normalizeWatchData==='function'?normalizeWatchData(currentProfile()?.watchData||{}):(currentProfile()?.watchData||{}),byKey=new Map();
+ (Array.isArray(raw.history)?raw.history:[]).forEach(item=>{if(!item||item.season===undefined||item.epIndex===undefined)return;const key=String(item.season)+'_'+Number(item.epIndex),old=byKey.get(key);if(!old||Number(item.watchedAt||0)>=Number(old.watchedAt||0))byKey.set(key,item);});
+ const all=[...byKey.values()].sort((a,b)=>Number(b.watchedAt||0)-Number(a.watchedAt||0)),year=new Date().getFullYear();
+ const yearRows=all.filter(x=>x.watchedAt&&new Date(Number(x.watchedAt)).getFullYear()===year),rows=yearRows.length?yearRows:all;
+ const completed=rows.filter(x=>x.watched===true||Number(x.progressPercent||0)>=90||(Number(x.durationSeconds)>0&&Number(x.positionSeconds)/Number(x.durationSeconds)>=.9));
+ const seconds=rows.reduce((sum,x)=>sum+Math.max(0,Math.min(Number(x.durationSeconds)||Number(x.positionSeconds)||0,Number(x.positionSeconds)||0)),0);
+ const seasons={};rows.forEach(x=>{const k=String(x.season);seasons[k]=(seasons[k]||0)+1;});
+ const topSeason=Object.entries(seasons).sort((a,b)=>b[1]-a[1])[0]||null;
+ const titleOf=x=>String(x.title||((typeof episodeTitle==='function')?episodeTitle(x.season,Number(x.epIndex)):'Episódio '+(Number(x.epIndex)+1)));
+ return {rows,all,completed,seconds,topSeason,titleOf,username:String(currentProfile()?.displayName||currentUser.username||'Utilizador'),year,usingAll:!yearRows.length&&all.length>0};
+}
+function buildNoirWrapped(){
+ const d=getWrappedData();wrappedSlides=[];
+ if(!d){wrappedSlides=[{type:'empty'}];wrappedSummary='Inicia sessão para consultar o teu Noir Wrapped.';return;}
+ if(!d.rows.length){wrappedSlides=[{type:'intro',data:d},{type:'empty',data:d}];wrappedSummary='Ainda não há episódios no histórico desta conta.';return;}
+ const minutes=Math.round(d.seconds/60),top=d.topSeason;
+ wrappedSlides=[{type:'intro',data:d},{type:'stats',data:d,minutes},{type:'season',data:d,top,recent:d.rows[0]},{type:'episodes',data:d}];
+ wrappedSummary='Noir Wrapped '+d.year+' · '+d.username+' · '+d.rows.length+' episódios no histórico · '+d.completed.length+' concluídos · '+minutes+' minutos registados.';
+}
+function showNoirWrappedSlide(index){
+ if(!wrappedSlides.length)return;wrappedIndex=Math.max(0,Math.min(wrappedSlides.length-1,index));
+ const overlay=document.getElementById('noirWrappedOverlay'),content=document.getElementById('nwContent'),progress=document.getElementById('nwProgress');if(!overlay||!content)return;
+ progress.innerHTML=wrappedSlides.map((_,i)=>'<span class="'+(i<=wrappedIndex?'active':'')+'"></span>').join('');
+ const slide=wrappedSlides[wrappedIndex],d=slide.data||getWrappedData();let html='';
+ if(slide.type==='intro')html='<article class="nw-story"><div class="nw-eyebrow">NOIR STREAMING · '+d.year+'</div><h1 class="nw-title">O teu ano<br>em episódios.</h1><div class="nw-orbit"><i class="fa-solid fa-play"></i></div><p class="nw-subtitle">'+escHtml(d.username)+', este é o resumo da tua jornada no Noir.</p><p class="nw-eyebrow" style="margin-top:22px">'+(d.usingAll?'A mostrar o histórico disponível':'O teu Noir Wrapped')+'</p></article>';
+ else if(slide.type==='stats')html='<article class="nw-story"><div class="nw-eyebrow">A TUA MARATONA</div><h2 class="nw-title">Cada episódio<br>conta.</h2><div class="nw-stat-grid"><div class="nw-stat"><strong data-count="'+d.rows.length+'">0</strong><span>episódios no histórico</span></div><div class="nw-stat"><strong data-count="'+d.completed.length+'">0</strong><span>episódios concluídos</span></div><div class="nw-stat"><strong data-count="'+slide.minutes+'">0</strong><span>minutos registados</span></div></div><p class="nw-subtitle">O tempo é uma estimativa baseada no progresso guardado na tua conta.</p></article>';
+ else if(slide.type==='season'){const top=slide.top?('Temporada '+slide.top[0]):'—',recent=slide.recent;html='<article class="nw-story"><div class="nw-eyebrow">A TUA TEMPORADA EM DESTAQUE</div><h2 class="nw-title">'+escHtml(top)+'</h2><p class="nw-subtitle">'+(slide.top?slide.top[1]+' episódios diferentes aparecem no teu histórico nesta temporada.':'Ainda não há dados suficientes para destacar uma temporada.')+'</p>'+(recent?'<div class="nw-feature"><span class="nw-eyebrow">O episódio mais recente no teu histórico</span><strong>'+escHtml(d.titleOf(recent))+'</strong><span style="color:rgba(255,255,255,.62)">Temporada '+escHtml(recent.season)+' · Episódio '+(Number(recent.epIndex)+1)+'</span></div>':'')+'</article>';}
+ else if(slide.type==='episodes'){const list=d.rows.slice(0,10).map((x,i)=>{const season=String(x.season),ix=Number(x.epIndex),done=x.watched===true||Number(x.progressPercent||0)>=90||(Number(x.durationSeconds)>0&&Number(x.positionSeconds)/Number(x.durationSeconds)>=.9);let thumb='';try{thumb=typeof getEpisodeThumbnail==='function'?getEpisodeThumbnail(season,ix):''}catch(e){}return '<div class="nw-episode" style="animation-delay:'+(i*.055)+'s">'+(thumb?'<img src="'+escHtml(thumb)+'" alt="" loading="lazy">':'<div style="width:76px;height:48px;border-radius:9px;background:rgba(255,255,255,.1);display:grid;place-items:center"><i class="fa-solid fa-film"></i></div>')+'<div class="nw-episode-main"><strong>'+escHtml(d.titleOf(x))+'</strong><small>Temporada '+escHtml(season)+' · Episódio '+(ix+1)+'</small></div><span class="nw-episode-tag">'+(done?'Visto':'Começado')+'</span></div>';}).join('');html='<article class="nw-story"><div class="nw-eyebrow">O TEU HISTÓRICO</div><h2 class="nw-title" style="font-size:clamp(2rem,6vw,4rem)">Já passaste por estes.</h2><p class="nw-subtitle">Estes são episódios que ficaram registados na tua conta.</p><div class="nw-episode-list">'+list+'</div></article>';}
+ else html='<article class="nw-story"><div class="nw-eyebrow">NOIR WRAPPED</div><h2 class="nw-title">A tua história<br>está por começar.</h2><div class="nw-empty">Ainda não existe histórico de episódios nesta conta. Quando começares a ver episódios com sessão iniciada, eles vão aparecer aqui no teu Wrapped.</div></article>';
+ content.innerHTML=html;const prev=document.getElementById('nwPrev'),next=document.getElementById('nwNext');prev.disabled=wrappedIndex===0;next.disabled=wrappedIndex===wrappedSlides.length-1;next.innerHTML=wrappedIndex===wrappedSlides.length-1?'Concluir <i class="fa-solid fa-check"></i>':'Seguinte <i class="fa-solid fa-arrow-right"></i>';next.onclick=wrappedIndex===wrappedSlides.length-1?closeNoirWrapped:()=>showNoirWrappedSlide(wrappedIndex+1);
+ content.querySelectorAll('[data-count]').forEach(el=>{const target=Number(el.dataset.count)||0,start=performance.now(),duration=1050;const tick=now=>{const p=Math.min(1,(now-start)/duration),ease=1-Math.pow(1-p,3);el.textContent=String(Math.round(target*ease));if(p<1)requestAnimationFrame(tick);};requestAnimationFrame(tick);});
+}
+function openNoirWrapped(){ensureWrapped();buildNoirWrapped();wrappedIndex=0;const overlay=document.getElementById('noirWrappedOverlay');overlay.classList.add('open');overlay.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';showNoirWrappedSlide(0);}
+function closeNoirWrapped(){const overlay=document.getElementById('noirWrappedOverlay');if(!overlay)return;overlay.classList.remove('open');overlay.setAttribute('aria-hidden','true');document.body.style.overflow='';}
+async function shareNoirWrapped(){try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(wrappedSummary);const b=document.getElementById('nwShare');if(b)b.innerHTML='<i class="fa-solid fa-check"></i> Copiado';setTimeout(()=>{const x=document.getElementById('nwShare');if(x)x.innerHTML='<i class="fa-solid fa-share-nodes"></i> Copiar resumo'},1600);}else if(typeof liquidStatus==='function')liquidStatus('A cópia automática não está disponível neste navegador.');}catch(e){if(typeof liquidStatus==='function')liquidStatus('Não foi possível copiar o resumo.');}}
+window.openNoirWrapped=openNoirWrapped;
+function installWrappedButton(){if(document.getElementById('noirWrappedButton'))return;const nav=document.querySelector('.top-nav .nav-actions'),b=document.createElement('button');b.type='button';b.id='noirWrappedButton';b.innerHTML='<i class="fa-solid fa-sparkles"></i><span>Wrapped</span>';b.addEventListener('click',openNoirWrapped);if(nav)nav.appendChild(b);else{b.style.position='fixed';b.style.right='14px';b.style.bottom='90px';b.style.zIndex='500';document.body.appendChild(b);}}
+document.addEventListener('visibilitychange',()=>{if(currentUser&&window.__noirUpdatePresence)window.__noirUpdatePresence(true);});
+window.addEventListener('focus',()=>{if(currentUser&&window.__noirUpdatePresence)window.__noirUpdatePresence(true);});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeNoirWrapped();});
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installWrappedButton,{once:true});else installWrappedButton();
 })();
 </script>
