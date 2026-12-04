@@ -5380,8 +5380,8 @@ async function login(){
         const nameFontInput=document.getElementById('profileNameFontInput'); if(nameFontInput)nameFontInput.value=normalizeNameStyle(a.nameStyle).font;
         const nameGlowInput=document.getElementById('profileNameGlowInput'); if(nameGlowInput)nameGlowInput.value=normalizeNameStyle(a.nameStyle).glow;
         previewProfileNameStyle();
-        const avatarWrap=document.getElementById('profileAvatarPremiumWrap');if(avatarWrap)avatarWrap.innerHTML=premiumAvatarMarkup(a,'lg');else document.getElementById('profileAvatarPreview').src=a.avatar||`https://api.dicebear.com/9.x/initials/svg?seed=${encodeURIComponent(a.username)}`;
-        const banner=document.getElementById('profileBannerPreview'); banner.innerHTML=(a.animatedBanner?`<img src="${esc(a.animatedBanner)}" alt="Banner animado">`:'')+bannerFrameMarkup(a); banner.style.backgroundImage=a.animatedBanner?'none':`url("${esc(a.banner||'')}")`;
+        const avatarWrap=document.getElementById('profileAvatarPremiumWrap');if(avatarWrap){avatarWrap.innerHTML=premiumAvatarMarkup(a,'lg');avatarWrap.querySelectorAll('.premium-base-avatar').forEach(img=>img.style.objectPosition=(Number(a.avatarPosition?.x??50))+'% '+(Number(a.avatarPosition?.y??50))+'%');}else{const avatarImg=document.getElementById('profileAvatarPreview');avatarImg.src=a.avatar||`https://api.dicebear.com/9.x/initials/svg?seed=${encodeURIComponent(a.username)}`;avatarImg.style.objectPosition=(Number(a.avatarPosition?.x??50))+'% '+(Number(a.avatarPosition?.y??50))+'%';}
+        const banner=document.getElementById('profileBannerPreview'); banner.innerHTML=(a.animatedBanner?`<img src="${esc(a.animatedBanner)}" alt="Banner animado">`:'')+bannerFrameMarkup(a); banner.style.backgroundImage=a.animatedBanner?'none':`url("${esc(a.banner||'')}")`;banner.style.backgroundPosition=(Number(a.bannerPosition?.x??50))+'% '+(Number(a.bannerPosition?.y??50))+'%';
         const cleanQuote=cleanPremiumBio(a.quote||''); document.getElementById('profileQuotePreview').textContent=cleanQuote||'Ainda não tens uma frase de perfil.'; const pmPreview=document.getElementById('profileMusicPreview');if(pmPreview)pmPreview.innerHTML=profileMusicMarkup(a);const noteMount=document.getElementById('profileAvatarMusicNote');if(noteMount)noteMount.innerHTML='';const noteModeInput=document.getElementById('profileMusicNoteModeInput');if(noteModeInput)noteModeInput.value=normalizeProfileMusicNote(a.musicNote||{}).mode;const noteTextInput=document.getElementById('profileMusicNoteTextInput');if(noteTextInput)noteTextInput.value=normalizeProfileMusicNote(a.musicNote||{}).text;const noteEnabledInput=document.getElementById('profileMusicNoteEnabledInput');if(noteEnabledInput)noteEnabledInput.checked=normalizeProfileMusicNote(a.musicNote||{}).enabled;const noteColorInput=document.getElementById('profileMusicNoteColorInput');if(noteColorInput)noteColorInput.value=normalizeProfileMusicNote(a.musicNote||{}).color;const noteEmojiInput=document.getElementById('profileMusicNoteEmojiInput');if(noteEmojiInput)noteEmojiInput.value=normalizeProfileMusicNote(a.musicNote||{}).emoji;
         const ig=document.getElementById('profileInstagramLink'); if(a.instagram){ig.href=a.instagram;ig.style.display='inline-flex'}else ig.style.display='none'; let tk=document.getElementById('profileTikTokLink'); if(!tk){tk=document.createElement('a');tk.id='profileTikTokLink';tk.className='profile-instagram';tk.target='_blank';tk.rel='noopener';ig?.insertAdjacentElement('afterend',tk);} if(a.tiktok||a.watchData?.socials?.tiktok){tk.href=a.tiktok||a.watchData.socials.tiktok;tk.innerHTML='<i class="fa-brands fa-tiktok"></i> TikTok';tk.style.display='inline-flex'}else tk.style.display='none';
         document.getElementById('profileInstagramInput').value=a.instagram||''; const tikInput=document.getElementById('profileTikTokInput'); if(tikInput)tikInput.value=a.tiktok||a.watchData?.socials?.tiktok||''; document.getElementById('profileQuoteInput').value=cleanQuote; document.getElementById('profileStatusInput').value=a.status||'online';
@@ -5515,17 +5515,19 @@ async function login(){
         if(!Number.isFinite(duration)||duration<=0||duration>25.05)return alert('O vídeo da foto de perfil tem de ter no máximo 25 segundos.');
       }
       if(!isAvatarVideo&&!file.type.startsWith('image/'))return alert('Formato de ficheiro não suportado.');
+      if(input.dataset.cropConfirmed!=='1'){openProfileMediaCrop(file,type,input,isAvatarVideo);return;}
+      delete input.dataset.cropConfirmed;
       const a=currentProfile();if(!a)return alert('Não foi possível encontrar o perfil atual.');
       const oldPath=type==='avatar'?a.avatarStoragePath:a.bannerStoragePath;
-      const previous={avatar:a.avatar||'',avatarMediaType:a.avatarMediaType||'',banner:a.banner||'',animatedBanner:a.animatedBanner||'',avatarStoragePath:a.avatarStoragePath||'',bannerStoragePath:a.bannerStoragePath||''};
+      const previous={avatar:a.avatar||'',avatarMediaType:a.avatarMediaType||'',banner:a.banner||'',animatedBanner:a.animatedBanner||'',avatarStoragePath:a.avatarStoragePath||'',bannerStoragePath:a.bannerStoragePath||'',avatarPosition:a.avatarPosition||null,bannerPosition:a.bannerPosition||null};
       let newPath='';
       try{
         await waitForSupabase();
         const folder=type==='avatar'?'avatars':'banners';
         newPath=cloudMediaPath(folder,a.username,file.name);
         const url=await uploadCloudMedia(newPath,file,file.type);
-        if(type==='avatar'){a.avatar=url;a.avatarMediaType=file.type;a.avatarStoragePath=newPath;}
-        else {a.banner=url;a.bannerStoragePath=newPath;a.animatedBanner='';}
+        if(type==='avatar'){a.avatar=url;a.avatarMediaType=file.type;a.avatarStoragePath=newPath;a.avatarPosition=window.__profileMediaCrop?.type==='avatar'?{x:window.__profileMediaCrop.x,y:window.__profileMediaCrop.y}: (a.avatarPosition||{x:50,y:50});}
+        else {a.banner=url;a.bannerStoragePath=newPath;a.animatedBanner='';a.bannerPosition=window.__profileMediaCrop?.type==='banner'?{x:window.__profileMediaCrop.x,y:window.__profileMediaCrop.y}:(a.bannerPosition||{x:50,y:50});}
         localStorage.setItem('cn_accounts',JSON.stringify(accounts));
         sessionStorage.setItem('cn_user',JSON.stringify(currentUser));
         await syncProfileRecordToCloud(a);
@@ -8075,9 +8077,9 @@ async function renderAdminAccounts(){
 
     let pendingProfileFrame='';
     let pendingBannerFrame='';
-    function openBannerEditor(){if(!currentUser)return alert('Inicia sessão primeiro.');const m=document.getElementById('profileBannerEditor');m?.classList.add('open');m?.setAttribute('aria-hidden','false');}
+    function openBannerEditor(){if(!currentUser)return alert('Inicia sessão primeiro.');document.getElementById('profileBannerFile')?.click();}
     function closeBannerEditor(){const m=document.getElementById('profileBannerEditor');m?.classList.remove('open');m?.setAttribute('aria-hidden','true');}
-    function chooseBannerGallery(){closeBannerEditor();document.getElementById('profileBannerFile')?.click();}
+    function chooseBannerGallery(){document.getElementById('profileBannerFile')?.click();}
     function showBannerFrameOptions(){return;}
     function selectBannerFrameOption(){return;}
     async function saveBannerFrameChoice(){return;}
