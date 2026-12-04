@@ -12010,3 +12010,61 @@ function save(){if(!pending)return;const p=pending;window.__profileMediaCrop={ty
 window.openProfileMediaCrop=open;
 })();
 </script>
+
+
+<style id="bcg-desktop-profile-banner-background">
+/* Desktop: o banner passa a ser o fundo integral do cabeçalho do perfil.
+   Em ecrãs móveis mantém-se o layout atual com banner separado. */
+@media (min-width: 769px){
+  #page-profile .profile-hero{
+    position:relative!important;
+    isolation:isolate;
+    overflow:hidden;
+    padding:190px 24px 24px!important;
+    background:#101712!important;
+  }
+  #page-profile .profile-hero > .profile-media-wrap:first-child{
+    position:absolute!important;
+    inset:0!important;
+    z-index:0!important;
+    width:100%!important;
+    height:100%!important;
+    margin:0!important;
+    pointer-events:none;
+  }
+  #page-profile .profile-hero > .profile-media-wrap:first-child .profile-banner{
+    position:absolute!important;
+    inset:0!important;
+    width:100%!important;
+    height:100%!important;
+    min-height:100%!important;
+    margin:0!important;
+    border-radius:inherit!important;
+    background-position:center!important;
+    background-size:cover!important;
+  }
+  #page-profile .profile-hero > .profile-media-wrap:first-child .profile-banner::after{
+    background:linear-gradient(180deg,rgba(0,0,0,.32) 0%,rgba(0,0,0,.48) 45%,rgba(0,0,0,.86) 100%)!important;
+  }
+  #page-profile .profile-hero > .profile-media-wrap:first-child .profile-banner-pencil{
+    position:absolute!important;
+    top:14px!important;
+    right:14px!important;
+    z-index:12!important;
+    pointer-events:auto!important;
+  }
+  #page-profile .profile-hero > :not(.profile-media-wrap:first-child){
+    position:relative;
+    z-index:2;
+  }
+  #page-profile .profile-hero > .profile-avatar-media-wrap{
+    margin:0 auto 8px!important;
+    position:relative!important;
+    z-index:3!important;
+  }
+  #page-profile .profile-hero .avatar-lg{
+    margin-top:0!important;
+  }
+}
+</style>
+
