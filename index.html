@@ -4242,7 +4242,7 @@ function cleanCloudProfileBio(bio){const s=String(bio||'').replace(/\s*\[\[NOIR_
       if(status){status.className='admin-media-status active';status.textContent=`A enviar ${file.name||'ficheiro'} para o Supabase Storage…`; }
       const bucket=supabaseClient.storage.from(SUPABASE_MEDIA_BUCKET);
       const mime=contentType||file.type||'application/octet-stream';
-      let lastError=null;
+      let sdkError=null;
       try{
         const {error}=await bucket.upload(path,file,{upsert:true,contentType:mime,cacheControl:'3600'});
         if(!error){
@@ -4250,34 +4250,45 @@ function cleanCloudProfileBio(bio){const s=String(bio||'').replace(/\s*\[\[NOIR_
           if(data?.publicUrl){await verifyPublicMediaUrl(data.publicUrl);return data.publicUrl;}
           throw new Error('Upload concluído, mas o URL público não foi obtido.');
         }
-        lastError=error;
-      }catch(err){ if(err?.code==='MEDIA_NOT_PUBLIC')throw err; lastError=err; }
+        sdkError=error;
+      }catch(err){if(err?.code==='MEDIA_NOT_PUBLIC')throw err;sdkError=err;}
 
-      // Fallback direto ao endpoint REST para browsers que falham na chamada do SDK.
+      // O hostname dedicado do Storage evita passar o upload pelo endpoint geral do projeto.
+      // Mantemos o endpoint clássico como segunda tentativa para compatibilidade.
+      let bearer=SUPABASE_PUBLISHABLE_KEY;
       try{
-        const response=await fetch(`${SUPABASE_URL}/storage/v1/object/${encodeURIComponent(SUPABASE_MEDIA_BUCKET)}/${path.split('/').map(encodeURIComponent).join('/')}`,{
-          method:'POST',
-          headers:{
-            apikey:SUPABASE_PUBLISHABLE_KEY,
-            Authorization:`Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-            'x-upsert':'true',
-            'Content-Type':mime,
-            'Cache-Control':'3600'
-          },
-          body:file
-        });
-        if(!response.ok){
-          const body=await response.text().catch(()=> '');
-          throw new Error(`HTTP ${response.status}${body?`: ${body}`:''}`);
+        const sessionResult=await supabaseClient.auth?.getSession?.();
+        bearer=sessionResult?.data?.session?.access_token||bearer;
+      }catch(e){}
+      const encodedPath=path.split('/').map(encodeURIComponent).join('/');
+      const hosts=[SUPABASE_STORAGE_HOST,SUPABASE_URL].filter((host,index,array)=>host&&array.indexOf(host)===index);
+      const restErrors=[];
+      for(const host of hosts){
+        try{
+          const response=await fetch(`${host}/storage/v1/object/${encodeURIComponent(SUPABASE_MEDIA_BUCKET)}/${encodedPath}`,{
+            method:'POST',
+            headers:{
+              apikey:SUPABASE_PUBLISHABLE_KEY,
+              Authorization:`Bearer ${bearer}`,
+              'x-upsert':'true',
+              'Content-Type':mime,
+              'Cache-Control':'3600'
+            },
+            body:file
+          });
+          if(!response.ok){
+            const body=await response.text().catch(()=> '');
+            throw new Error(`HTTP ${response.status}${body?`: ${body}`:''}`);
+          }
+          const {data}=bucket.getPublicUrl(path);
+          if(data?.publicUrl){await verifyPublicMediaUrl(data.publicUrl);return data.publicUrl;}
+          throw new Error('Upload concluído, mas o URL público não foi obtido.');
+        }catch(err){
+          if(err?.code==='MEDIA_NOT_PUBLIC')throw err;
+          restErrors.push(`${host===SUPABASE_STORAGE_HOST?'Storage direto':'endpoint clássico'}: ${err?.message||err}`);
         }
-        const {data}=bucket.getPublicUrl(path);
-        if(data?.publicUrl){await verifyPublicMediaUrl(data.publicUrl);return data.publicUrl;}
-        throw new Error('Upload concluído, mas o URL público não foi obtido.');
-      }catch(fallbackError){
-        if(fallbackError?.code==='MEDIA_NOT_PUBLIC')throw fallbackError;
-        const primary=lastError?.message||String(lastError||'erro desconhecido');
-        throw new Error(`Falha no upload. SDK: ${primary}. REST: ${fallbackError?.message||fallbackError}`);
       }
+      throw new Error(`Falha no upload. SDK: ${sdkError?.message||sdkError||'sem resposta'}. REST: ${restErrors.join(' | ')||'sem resposta'}`);
     }
     async function deleteCloudMedia(path){
       if(!path||!supabaseClient)return;
@@ -4425,6 +4436,9 @@ function cleanCloudProfileBio(bio){const s=String(bio||'').replace(/\s*\[\[NOIR_
           siteSettings={...DEFAULT_SITE_SETTINGS,...localSettings,...cloud.siteSettings,customPremiumFrames:[...frameMap.values()],navigation:normalizeNavVisibility(cloud.siteSettings.navigation)};
           localStorage.setItem('cn_site_settings',JSON.stringify(siteSettings));
         }
+        // Registar primeiro as molduras dinâmicas antes de interpretar os perfis
+        // recebidos da cloud, para não os tratar como itens desconhecidos/bloqueados.
+        ensureCustomPremiumDecorations();
         if(cloud.liveConfig&&typeof cloud.liveConfig==='object'){siteLiveConfig={active:!!cloud.liveConfig.active,title:String(cloud.liveConfig.title||'Estreia ao vivo'),description:String(cloud.liveConfig.description||''),bannerUrl:String(cloud.liveConfig.bannerUrl||''),streamUrl:String(cloud.liveConfig.streamUrl||''),updatedAt:Number(cloud.liveConfig.updatedAt||0)};localStorage.setItem('cn_site_live_config',JSON.stringify(siteLiveConfig));}
         if(cloud.season7Config&&typeof cloud.season7Config==='object'){season7Config=cloud.season7Config;localStorage.setItem('cn_season7_config',JSON.stringify(season7Config));applySeason7Config();}
         if(cloud.featuredEpisode!==null&&cloud.featuredEpisode!==undefined){featuredEpisodeKey=String(cloud.featuredEpisode||'');localStorage.setItem('cn_featured_episode',JSON.stringify(featuredEpisodeKey));}
@@ -12121,6 +12135,19 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
       localStorage.setItem('cn_site_settings',JSON.stringify(siteSettings));
       const result=await save('cn_announcements',announcements);
       if(result?.error)throw result.error;
+      // Não mostrar sucesso apenas porque ficou guardado no telemóvel:
+      // confirmar que o catálogo com esta moldura ficou mesmo na base de dados.
+      if(!result?.synced){
+        await cloudSyncKey('cn_announcements');
+        clearPendingCloudSave('cn_announcements');
+      }
+      const {data:settingsRow,error:settingsReadError}=await supabaseClient.from('announcements').select('body').eq('title',SITE_SETTINGS_CONFIG_TITLE).maybeSingle();
+      if(settingsReadError)throw settingsReadError;
+      let savedSettings={};
+      try{savedSettings=JSON.parse(settingsRow?.body||'{}')||{};}catch(e){}
+      if(!(Array.isArray(savedSettings.customPremiumFrames)&&savedSettings.customPremiumFrames.some(x=>x&&x.id===id))){
+        throw new Error('A moldura foi enviada, mas o catálogo não confirmou a sincronização. Tenta novamente.');
+      }
       ensureCustomPremiumDecorations();
       const select=$('premiumItemSelect');
       if(select){const option=document.createElement('option');option.value=id;option.textContent=name;select.appendChild(option);select.value=id;updatePremiumGiftPreview();}
