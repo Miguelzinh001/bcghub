@@ -4064,7 +4064,7 @@ function cleanCloudProfileBio(bio){const s=String(bio||'').replace(/\s*\[\[NOIR_
     function customPremiumFrameLayer(item){
       const frame=getCustomPremiumFrame(item);if(!frame)return '';
       const x=Number(frame.x||0),y=Number(frame.y||0),scale=Math.max(.6,Math.min(2.5,Number(frame.scale||1)));
-      return `<img class="premium-deco custom-premium-frame" src="${esc(frame.url)}" alt="" aria-hidden="true" style="left:calc(50% + ${x}px);top:calc(50% + ${y}px);width:174%;height:174%;transform:translate(-50%,-50%) scale(${scale});">`;
+      return `<img class="premium-deco custom-premium-frame" src="${esc(frame.url)}" alt="" aria-hidden="true" style="left:calc(50% + ${x}%);top:calc(50% + ${y}%);width:174%;height:174%;transform:translate(-50%,-50%) scale(${scale});">`;
     }
     function premiumDecorationLayer(item){
       const customLayer=customPremiumFrameLayer(item);if(customLayer)return customLayer;
@@ -8521,7 +8521,7 @@ async function renderAdminAccounts(){
     async function resetSiteAppearanceToDefault(){
       if(!isAdminUser())return alert('Sem acesso de administrador.');
       if(!confirm('Restaurar as configurações normais da aparência?'))return;
-      siteSettings={...DEFAULT_SITE_SETTINGS};
+      siteSettings={...DEFAULT_SITE_SETTINGS,customPremiumFrames:Array.isArray(siteSettings.customPremiumFrames)?siteSettings.customPremiumFrames:[]};
       localStorage.setItem('cn_site_settings',JSON.stringify(siteSettings));
       try{
         await save('cn_announcements',announcements);
@@ -12073,7 +12073,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
   window.renderCustomPremiumFramesList=function(){
     const box=$('bcgCustomFramesList');if(!box)return;ensureCustomPremiumDecorations();
     const list=Array.isArray(siteSettings?.customPremiumFrames)?siteSettings.customPremiumFrames:[];
-    box.innerHTML=list.length?list.map(x=>'<div class="bcg-custom-frame-card"><img src="'+esc(x.url)+'" alt=""><strong>'+esc(x.name)+'</strong></div>').join(''):'<p class="small-note">Ainda não criaste molduras personalizadas.</p>';
+    stageAvatar();bindDrag();box.innerHTML=list.length?list.map(x=>'<div class="bcg-custom-frame-card"><img src="'+esc(x.url)+'" alt=""><strong>'+esc(x.name)+'</strong></div>').join(''):'<p class="small-note">Ainda não criaste molduras personalizadas.</p>';
   };
   window.saveCustomPremiumFrame=async function(){
     if(!isAdminUser())return alert('Sem acesso de administrador.');
@@ -12088,7 +12088,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
       const path=cloudMediaPath('premium-frames','catalogue',selectedFile.name||'frame-image');
       const url=await uploadCloudMedia(path,selectedFile,selectedFile.type||'application/octet-stream');
       const id='custom_frame_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7);
-      const frame={id,name,url,x:Math.round(frameX),y:Math.round(frameY),scale:Number($('bcgCustomFrameScale')?.value||100)/100,createdAt:Date.now()};
+      const stageRect=$('bcgCustomFrameStage').getBoundingClientRect();const frame={id,name,url,x:Number((frameX/Math.max(1,stageRect.width)*100).toFixed(3)),y:Number((frameY/Math.max(1,stageRect.height)*100).toFixed(3)),scale:Number($('bcgCustomFrameScale')?.value||100)/100,createdAt:Date.now()};
       siteSettings={...siteSettings,customPremiumFrames:[...(Array.isArray(siteSettings.customPremiumFrames)?siteSettings.customPremiumFrames:[]),frame]};
       localStorage.setItem('cn_site_settings',JSON.stringify(siteSettings));
       const result=await save('cn_announcements',announcements);
