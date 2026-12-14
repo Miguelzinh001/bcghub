@@ -12165,6 +12165,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
   window.renderCustomPremiumFramesList=function(){
     const box=$('bcgCustomFramesList');if(!box)return;ensureCustomPremiumDecorations();
     const list=Array.isArray(siteSettings?.customPremiumFrames)?siteSettings.customPremiumFrames:[];
+    if(typeof refreshPremiumGiftSelectors==='function')refreshPremiumGiftSelectors();
     stageAvatar();bindDrag();box.innerHTML=list.length?list.map(x=>'<div class="bcg-custom-frame-card"><img src="'+esc(x.url)+'" alt=""><strong>'+esc(x.name)+'</strong></div>').join(''):'<p class="small-note">Ainda não criaste molduras personalizadas.</p>';
   };
   window.saveCustomPremiumFrame=async function(){
