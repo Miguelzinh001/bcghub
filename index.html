@@ -4263,8 +4263,7 @@ function cleanCloudProfileBio(bio){const s=String(bio||'').replace(/\s*\[\[NOIR_
         sdkError=error;
       }catch(err){if(err?.code==='MEDIA_NOT_PUBLIC')throw err;sdkError=err;}
 
-      // O hostname dedicado do Storage evita passar o upload pelo endpoint geral do projeto.
-      // Mantemos o endpoint clássico como segunda tentativa para compatibilidade.
+      // Tenta primeiro o endpoint normal do projeto; o domínio dedicado fica como alternativa.
       let bearer=SUPABASE_PUBLISHABLE_KEY;
       try{
         const sessionResult=await supabaseClient.auth?.getSession?.();
