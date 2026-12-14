@@ -4254,7 +4254,7 @@ function cleanCloudProfileBio(bio){const s=String(bio||'').replace(/\s*\[\[NOIR_
       const mime=contentType||file.type||'application/octet-stream';
       let sdkError=null;
       try{
-        const {error}=await bucket.upload(path,file,{contentType:mime,cacheControl:'3600'});
+        const {error}=await bucket.upload(path,file,{contentType:mime});
         if(!error){
           const {data}=bucket.getPublicUrl(path);
           if(data?.publicUrl){await verifyPublicMediaUrl(data.publicUrl);return data.publicUrl;}
@@ -4281,7 +4281,7 @@ function cleanCloudProfileBio(bio){const s=String(bio||'').replace(/\s*\[\[NOIR_
               Authorization:`Bearer ${bearer}`,
               
               'Content-Type':mime,
-              'Cache-Control':'3600'
+              
             },
             body:file
           });
