@@ -4254,7 +4254,7 @@ function cleanCloudProfileBio(bio){const s=String(bio||'').replace(/\s*\[\[NOIR_
       const mime=contentType||file.type||'application/octet-stream';
       let sdkError=null;
       try{
-        const {error}=await bucket.upload(path,file,{upsert:true,contentType:mime,cacheControl:'3600'});
+        const {error}=await bucket.upload(path,file,{contentType:mime,cacheControl:'3600'});
         if(!error){
           const {data}=bucket.getPublicUrl(path);
           if(data?.publicUrl){await verifyPublicMediaUrl(data.publicUrl);return data.publicUrl;}
@@ -4271,7 +4271,7 @@ function cleanCloudProfileBio(bio){const s=String(bio||'').replace(/\s*\[\[NOIR_
         bearer=sessionResult?.data?.session?.access_token||bearer;
       }catch(e){}
       const encodedPath=path.split('/').map(encodeURIComponent).join('/');
-      const hosts=[SUPABASE_STORAGE_HOST,SUPABASE_URL].filter((host,index,array)=>host&&array.indexOf(host)===index);
+      const hosts=[SUPABASE_URL,SUPABASE_STORAGE_HOST].filter((host,index,array)=>host&&array.indexOf(host)===index);
       const restErrors=[];
       for(const host of hosts){
         try{
@@ -4280,7 +4280,7 @@ function cleanCloudProfileBio(bio){const s=String(bio||'').replace(/\s*\[\[NOIR_
             headers:{
               apikey:SUPABASE_PUBLISHABLE_KEY,
               Authorization:`Bearer ${bearer}`,
-              'x-upsert':'true',
+              
               'Content-Type':mime,
               'Cache-Control':'3600'
             },
@@ -4324,7 +4324,8 @@ function cleanCloudProfileBio(bio){const s=String(bio||'').replace(/\s*\[\[NOIR_
     }
     function cloudMediaPath(kind,key,filename){
       const safe=String(filename||'file').replace(/[^a-zA-Z0-9._-]/g,'_');
-      return `${kind}/${String(key).replace(/[^a-zA-Z0-9_-]/g,'_')}-${Date.now()}-${safe}`;
+      const unique=Math.random().toString(36).slice(2,9);
+      return `${kind}/${String(key).replace(/[^a-zA-Z0-9_-]/g,'_')}-${Date.now()}-${unique}-${safe}`;
     }
 
     function localKeyToEpisode(key){
@@ -8280,7 +8281,52 @@ async function renderAdminAccounts(){
         if(status){status.className='admin-media-status active error';status.textContent='Não foi possível atribuir as molduras: '+(err?.message||err);}
       }
     }
-    async function grantPremiumDecoration(){refreshPremiumGiftSelectors();if(!isAdminUser())return alert('Sem acesso de administrador.');const receiver=document.getElementById('premiumReceiverSelect');const item=document.getElementById('premiumItemSelect')?.value||'cat_ears';const status=document.getElementById('premiumGrantStatus');const u=(receiver?.value||'').trim();if(!u)return alert('Seleciona o perfil de quem vai receber.');const a=getAccount(u);if(!a)return alert('A conta selecionada já não existe. Atualiza a lista de contas.');a.premiumDecorations=Array.isArray(a.premiumDecorations)?a.premiumDecorations:[];if(a.premiumDecorations.includes(item)){if(status){status.className='admin-media-status active';status.textContent='Esse utilizador já tem esta decoração Premium.';}return;}a.premiumDecorations.push(item);const oldActive=a.activePremiumDecoration||'';if(item==='rose_filigree'||item==='snow_leopard'||item.startsWith('custom_frame_'))a.activePremiumDecoration=item;try{await save('cn_accounts',accounts);await syncProfileRecordToCloud(a);renderCommunity();renderAdminAccounts();renderPremiumAdminList();if(status){status.className='admin-media-status active success';status.textContent=`✓ ${PREMIUM_DECORATIONS[item]?.name||'Decoração'} dada a @${a.username}.`; }if(receiver)receiver.value='';refreshPremiumGiftSelectors();}catch(err){a.premiumDecorations=a.premiumDecorations.filter(x=>x!==item);a.activePremiumDecoration=oldActive;if(status){status.className='admin-media-status active error';status.textContent=`Erro ao guardar: ${err?.message||err}`;}throw err;}updateUserUI();}
+    async function grantPremiumDecoration(){
+      refreshPremiumGiftSelectors();
+      if(!isAdminUser())return alert('Sem acesso de administrador.');
+      const receiver=document.getElementById('premiumReceiverSelect');
+      const item=document.getElementById('premiumItemSelect')?.value||'cat_ears';
+      const status=document.getElementById('premiumGrantStatus');
+      const username=String(receiver?.value||'').trim();
+      if(!username)return alert('Seleciona o perfil de quem vai receber.');
+      const account=getAccount(username);
+      if(!account)return alert('A conta selecionada já não existe. Atualiza a lista de contas.');
+      ensureCustomPremiumDecorations();
+      if(!PREMIUM_DECORATIONS[item])return alert('Esta moldura já não existe no catálogo. Atualiza a página.');
+      const oldItems=Array.isArray(account.premiumDecorations)?[...account.premiumDecorations]:[];
+      const oldActive=account.activePremiumDecoration||'';
+      if(!oldItems.includes(item))account.premiumDecorations=[...oldItems,item];
+      if(item==='rose_filigree'||item==='snow_leopard'||item.startsWith('custom_frame_'))account.activePremiumDecoration=item;
+      try{
+        const saved=await save('cn_accounts',accounts);
+        if(saved?.error)throw saved.error;
+        await syncProfileRecordToCloud(account);
+        const {data:verified,error:verifyError}=await supabaseClient.from('site_profiles').select('bio').eq('username',account.username).maybeSingle();
+        if(verifyError)throw verifyError;
+        const persisted=premiumItemsFromBio(verified?.bio||'');
+        if(!persisted.includes(item))throw new Error('A base de dados não confirmou a moldura. A atribuição não foi concluída.');
+        renderCommunity();
+        renderAdminAccounts();
+        renderPremiumAdminList();
+        if(status){
+          status.className='admin-media-status active success';
+          status.textContent='✓ '+(PREMIUM_DECORATIONS[item]?.name||getCustomPremiumFrame(item)?.name||'Decoração')+' atribuída permanentemente a @'+account.username+'.';
+        }
+        if(receiver)receiver.value='';
+        refreshPremiumGiftSelectors();
+      }catch(err){
+        account.premiumDecorations=oldItems;
+        account.activePremiumDecoration=oldActive;
+        localStorage.setItem('cn_accounts',JSON.stringify(accounts));
+        try{await syncProfileRecordToCloud(account);}catch(restoreError){console.warn('Não foi possível restaurar o perfil após a falha:',restoreError);}
+        if(status){
+          status.className='admin-media-status active error';
+          status.textContent='Erro ao guardar a moldura: '+(err?.message||err);
+        }
+        return;
+      }
+      updateUserUI();
+    }
 
     async function deleteAccountByUsername(username){
       if(!isAdminUser())return alert('Sem acesso de administrador.');
