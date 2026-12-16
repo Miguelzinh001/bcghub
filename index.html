@@ -2469,6 +2469,7 @@ body.theme-light .comments-sort-select{color:#111;background:#fff}
                 <p class="small-note" style="margin-bottom:14px">Gerir episódios, novidades, trailers, votações, aparência e transmissões. As configurações do site sincronizam-se com o Supabase quando a ligação está disponível.</p>
                 <div class="admin-tabs">
                     <button class="admin-tab active" data-admin-tab="media" onclick="switchAdminTab('media')">Vídeos</button>
+                    <button class="admin-tab" data-admin-tab="mp4" onclick="switchAdminTab('mp4');renderBcgMp4AdminList()"><i class="fa-solid fa-link"></i> MP4</button>
                     <button class="admin-tab" data-admin-tab="series" onclick="switchAdminTab('series')"><i class="fa-solid fa-clapperboard"></i> Séries / Temporadas</button>
                     <button class="admin-tab" data-admin-tab="trailers" onclick="switchAdminTab('trailers')"><i class="fa-solid fa-film"></i> Trailers</button>
                     <button class="admin-tab" data-admin-tab="audio" onclick="switchAdminTab('audio')"><i class="fa-solid fa-language"></i> Áudios</button>
@@ -3091,7 +3092,23 @@ Uma URL por linha. Os ficheiros ficam alojados no URL indicado."></textarea></di
                      </div>
                    </div>
 
-                 <div id="admin-tab-frames" class="admin-tab-panel">
+                 <div <div id="admin-tab-mp4" class="admin-tab-panel">
+  <div class="admin-schedule-card">
+    <h4 style="margin-bottom:6px"><i class="fa-solid fa-file-video"></i> Episódios por URL MP4</h4>
+    <p class="small-note" style="margin-bottom:12px">Cria ou edita episódios usando um endereço direto terminado em .mp4. Não é necessário enviar o vídeo para o Storage.</p>
+    <div class="form-row-2">
+      <div class="form-group"><label for="bcgMp4Season">Temporada</label><select id="bcgMp4Season" class="form-control"><option value="1">Temporada 1</option><option value="2">Temporada 2</option><option value="3">Temporada 3</option><option value="4">Temporada 4</option><option value="5">Temporada 5</option><option value="6">Temporada 6</option><option value="7">Temporada 7</option><option value="specials">Especiais</option></select></div>
+      <div class="form-group"><label for="bcgMp4Episode">Número do episódio</label><input id="bcgMp4Episode" type="number" class="form-control" min="1" max="100" step="1" value="1"></div>
+    </div>
+    <div class="form-group"><label for="bcgMp4Title">Título do episódio</label><input id="bcgMp4Title" class="form-control" maxlength="120" placeholder="Ex.: Stormy Weather"></div>
+    <div class="form-group"><label for="bcgMp4Url">Link direto do vídeo (.mp4)</label><input id="bcgMp4Url" type="url" class="form-control" placeholder="https://ep-distribution.miraculous.to/episodes/video2/BR706/BR706.mp4"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn-green" style="flex:1;justify-content:center" onclick="saveBcgMp4Episode()"><i class="fa-solid fa-floppy-disk"></i> Guardar episódio</button><button type="button" class="btn-small-outline" onclick="resetBcgMp4Form()">Limpar</button></div>
+    <div id="bcgMp4Status" class="admin-media-status" aria-live="polite"></div>
+  </div>
+  <div class="admin-schedule-card" style="margin-top:12px"><h4 style="margin-bottom:8px">Episódios com link MP4</h4><div id="bcgMp4EpisodesList"><div class="small-note">A carregar…</div></div></div>
+</div>
+
+id="admin-tab-frames" class="admin-tab-panel">
                    <div class="premium-admin-card">
                      <div class="premium-admin-title"><span class="premium-crown"><i class="fa-solid fa-images"></i></span><div><h4>Criar moldura Premium</h4><p>Carrega uma imagem, posiciona-a sobre a tua foto de perfil e guarda-a no catálogo Premium.</p></div></div>
                      <div class="bcg-frame-designer">
@@ -4254,7 +4271,7 @@ function cleanCloudProfileBio(bio){const s=String(bio||'').replace(/\s*\[\[NOIR_
       const mime=contentType||file.type||'application/octet-stream';
       let sdkError=null;
       try{
-        const {error}=await bucket.upload(path,file,{contentType:mime});
+        const {error}=await bucket.upload(path,file,{contentType:mime,upsert:true,cacheControl:'3600'});
         if(!error){
           const {data}=bucket.getPublicUrl(path);
           if(data?.publicUrl){await verifyPublicMediaUrl(data.publicUrl);return data.publicUrl;}
@@ -4281,9 +4298,11 @@ function cleanCloudProfileBio(bio){const s=String(bio||'').replace(/\s*\[\[NOIR_
               Authorization:`Bearer ${bearer}`,
               
               'Content-Type':mime,
+              'x-upsert':'true',
               
             },
-            body:file
+            body:file,
+            mode:'cors',credentials:'omit',cache:'no-store'
           });
           if(!response.ok){
             const body=await response.text().catch(()=> '');
@@ -4437,6 +4456,7 @@ function cleanCloudProfileBio(bio){const s=String(bio||'').replace(/\s*\[\[NOIR_
           };
         }
         customVideos=nextVideos;
+        if(typeof window.syncBcgMp4EpisodeTitles==='function')window.syncBcgMp4EpisodeTitles();
         if(Array.isArray(cloud.schedules)){scheduledItems=cloud.schedules.filter(x=>x&&x.id);localStorage.setItem('cn_scheduled_items',JSON.stringify(scheduledItems));}
         if(cloud.siteSettings&&typeof cloud.siteSettings==='object'){
           const localSettings=JSON.parse(localStorage.getItem('cn_site_settings')||'{}')||{};
@@ -12280,3 +12300,79 @@ window.openProfileMediaCrop=open;
 }
 </style>
 
+
+
+<script id="bcg-mp4-admin-tools">
+(function(){
+  'use strict';
+  const $=id=>document.getElementById(id);
+  const escText=value=>typeof esc==='function'?esc(String(value??'')):String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  window.syncBcgMp4EpisodeTitles=function(){
+    if(typeof EPISODES==='undefined'||typeof customVideos==='undefined')return;
+    Object.entries(customVideos||{}).forEach(([key,d])=>{
+      const m=String(key).match(/^([^_]+)_(\d+)$/);if(!m||!d?.title)return;
+      const season=m[1],idx=Number(m[2]);if(!Number.isInteger(idx)||idx<0)return;
+      if(!Array.isArray(EPISODES[season]))EPISODES[season]=[];
+      while(EPISODES[season].length<=idx)EPISODES[season].push('Episódio '+(EPISODES[season].length+1));
+      if(!EPISODES[season][idx]||/^Episódio \d+$/.test(EPISODES[season][idx]))EPISODES[season][idx]=String(d.title);
+    });
+  };
+  window.resetBcgMp4Form=function(){
+    if($('bcgMp4Episode'))$('bcgMp4Episode').value='1';
+    if($('bcgMp4Title'))$('bcgMp4Title').value='';
+    if($('bcgMp4Url'))$('bcgMp4Url').value='';
+    const st=$('bcgMp4Status');if(st){st.className='admin-media-status';st.textContent='';}
+  };
+  window.loadBcgMp4Episode=function(season,idx){
+    const d=(typeof customVideos!=='undefined'?customVideos[String(season)+'_'+Number(idx)]:null)||{};
+    if($('bcgMp4Season'))$('bcgMp4Season').value=String(season);
+    if($('bcgMp4Episode'))$('bcgMp4Episode').value=String(Number(idx)+1);
+    if($('bcgMp4Title'))$('bcgMp4Title').value=String(d.title||((typeof episodeTitle==='function')?episodeTitle(season,idx):''));
+    if($('bcgMp4Url'))$('bcgMp4Url').value=String(d.videoUrl||'');
+    $('bcgMp4Title')?.focus();
+    const st=$('bcgMp4Status');if(st){st.className='admin-media-status active';st.textContent='Episódio carregado para edição.';}
+  };
+  window.renderBcgMp4AdminList=function(){
+    const box=$('bcgMp4EpisodesList');if(!box||typeof customVideos==='undefined')return;
+    const rows=Object.entries(customVideos||{}).map(([key,d])=>{
+      const m=String(key).match(/^([^_]+)_(\d+)$/);if(!m||!d?.videoUrl||!/\.mp4(?:[?#]|$)/i.test(String(d.videoUrl)))return null;
+      return {season:m[1],idx:Number(m[2]),title:String(d.title||((typeof episodeTitle==='function')?episodeTitle(m[1],Number(m[2])):'Episódio')),url:String(d.videoUrl)};
+    }).filter(Boolean).sort((a,b)=>String(a.season).localeCompare(String(b.season),'pt',{numeric:true})||a.idx-b.idx);
+    box.innerHTML=rows.length?rows.map(x=>'<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--border-color)"><div style="min-width:0;flex:1"><strong>'+escText(x.title)+'</strong><div class="small-note">T'+escText(x.season)+' · E'+(x.idx+1)+'</div><div class="small-note" style="overflow-wrap:anywhere">'+escText(x.url)+'</div></div><button type="button" class="btn-small-outline" onclick="loadBcgMp4Episode('+JSON.stringify(x.season)+','+x.idx+')"><i class="fa-solid fa-pen"></i> Editar</button></div>').join(''):'<p class="small-note">Ainda não existem episódios MP4 adicionados por esta aba.</p>';
+  };
+  window.saveBcgMp4Episode=async function(){
+    if(!(typeof isAdminUser==='function'?isAdminUser():!!currentUser?.isAdmin)){alert('Sem acesso de administrador.');return;}
+    const season=String($('bcgMp4Season')?.value||'6'),episode=Number($('bcgMp4Episode')?.value),idx=episode-1;
+    const title=String($('bcgMp4Title')?.value||'').trim(),url=String($('bcgMp4Url')?.value||'').trim();
+    const st=$('bcgMp4Status');
+    if(!Number.isInteger(episode)||episode<1||episode>100){alert('Indica um número de episódio entre 1 e 100.');return;}
+    if(!title){alert('Escreve o título do episódio.');return;}
+    let parsed;try{parsed=new URL(url);}catch{alert('Introduz um URL válido.');return;}
+    if(parsed.protocol!=='https:'||!/\.mp4$/i.test(parsed.pathname)){alert('O link tem de ser HTTPS e terminar em .mp4.');return;}
+    const key=season+'_'+idx,previous=customVideos[key]?{...customVideos[key]}:null;
+    try{
+      if(st){st.className='admin-media-status active';st.textContent='A guardar e sincronizar o episódio…';}
+      await waitForSupabase();
+      if(!Array.isArray(EPISODES[season]))EPISODES[season]=[];
+      while(EPISODES[season].length<=idx)EPISODES[season].push('Episódio '+(EPISODES[season].length+1));
+      EPISODES[season][idx]=title;
+      const d={...(previous||{}),title,videoUrl:url,langType:(previous?.langType||'PT-PT'),quality:previous?.quality||'MP4 direto',blobKey:''};
+      delete d.storagePath;delete d.storage;delete d.fileName;delete d.fileSize;
+      customVideos[key]=d;
+      const result=await save('cn_custom_videos_meta',customVideos);
+      if(result?.error)throw result.error;
+      if(typeof addAdminLog==='function')addAdminLog('adicionou/atualizou episódio MP4: T'+season+'E'+episode);
+      if(typeof renderEpisodesList==='function'){const mainSeason=$('seasonSelect');if(mainSeason&&[...mainSeason.options].some(o=>String(o.value)===season))mainSeason.value=season;renderEpisodesList();}
+      window.renderBcgMp4AdminList();
+      if(st){st.className='admin-media-status active success';st.textContent=result?.synced?'✓ Episódio MP4 guardado e sincronizado. Já aparece na lista de episódios e no player.':'✓ Episódio guardado neste dispositivo; a sincronização será repetida quando o Supabase estiver disponível.';}
+      window.resetBcgMp4Form();
+    }catch(err){
+      if(previous)customVideos[key]=previous;else delete customVideos[key];
+      localStorage.setItem('cn_custom_videos_meta',JSON.stringify(customVideos));
+      if(st){st.className='admin-media-status active error';st.textContent='Não foi possível guardar o episódio: '+(err?.message||err);}
+    }
+  };
+  document.addEventListener('DOMContentLoaded',()=>{window.syncBcgMp4EpisodeTitles();window.renderBcgMp4AdminList();});
+  window.syncBcgMp4EpisodeTitles();
+})();
+</script>
