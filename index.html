@@ -12321,7 +12321,6 @@ window.openProfileMediaCrop=open;
     if($('bcgMp4Episode'))$('bcgMp4Episode').value='1';
     if($('bcgMp4Title'))$('bcgMp4Title').value='';
     if($('bcgMp4Url'))$('bcgMp4Url').value='';
-    const st=$('bcgMp4Status');if(st){st.className='admin-media-status';st.textContent='';}
   };
   window.loadBcgMp4Episode=function(season,idx){
     const d=(typeof customVideos!=='undefined'?customVideos[String(season)+'_'+Number(idx)]:null)||{};
@@ -12350,6 +12349,8 @@ window.openProfileMediaCrop=open;
     let parsed;try{parsed=new URL(url);}catch{alert('Introduz um URL válido.');return;}
     if(parsed.protocol!=='https:'||!/\.mp4$/i.test(parsed.pathname)){alert('O link tem de ser HTTPS e terminar em .mp4.');return;}
     const key=season+'_'+idx,previous=customVideos[key]?{...customVideos[key]}:null;
+    const previousSeasonLength=Array.isArray(EPISODES[season])?EPISODES[season].length:-1;
+    const previousEpisodeTitle=previousSeasonLength>=0?EPISODES[season][idx]:undefined;
     try{
       if(st){st.className='admin-media-status active';st.textContent='A guardar e sincronizar o episódio…';}
       await waitForSupabase();
@@ -12368,6 +12369,7 @@ window.openProfileMediaCrop=open;
       window.resetBcgMp4Form();
     }catch(err){
       if(previous)customVideos[key]=previous;else delete customVideos[key];
+      if(previousSeasonLength<0)delete EPISODES[season];else{EPISODES[season].length=previousSeasonLength;if(previousEpisodeTitle!==undefined)EPISODES[season][idx]=previousEpisodeTitle;}
       localStorage.setItem('cn_custom_videos_meta',JSON.stringify(customVideos));
       if(st){st.className='admin-media-status active error';st.textContent='Não foi possível guardar o episódio: '+(err?.message||err);}
     }
